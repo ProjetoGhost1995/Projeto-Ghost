@@ -1,0 +1,279 @@
+import os
+import math
+import streamlit as st
+from database import query_df, execute
+from ui_theme import aplicar_tema
+
+# Fixa o ícone yugi2.png na aba do navegador e o título "Ativos"
+aplicar_tema("Ativos", "Ativos › Estoque de Cartas")
+
+# Estado para paginação e edição
+if "pagina_atual" not in st.session_state:
+    st.session_state["pagina_atual"] = 1
+if "editando_id" not in st.session_state:
+    st.session_state["editando_id"] = None
+
+# Seletor global de Franquia na barra lateral
+franquias_df = query_df("SELECT id, nome FROM franquias ORDER BY nome")
+lista_franquias = ["Todas"] + (franquias_df["nome"].tolist() if not franquias_df.empty else [])
+
+locais_df = query_df("SELECT nome FROM locais ORDER BY nome")
+lista_locais = locais_df["nome"].tolist() if not locais_df.empty else ["Pasta Principal"]
+
+with st.sidebar:
+    st.markdown("### 🎮 Franquia Ativa")
+    franquia_sel = st.selectbox("Filtrar sistema por:", lista_franquias, label_visibility="collapsed")
+    st.markdown("---")
+
+# Painel de métricas rápidas
+filtro_sql = ""
+params = []
+if franquia_sel != "Todas":
+    filtro_sql = " AND f.nome = %s"
+    params.append(franquia_sel)
+
+tot_est = query_df(f"""
+    SELECT COUNT(*) AS n
+    FROM estoque_itens e
+    JOIN cartas_catalogo c ON c.id = e.carta_id
+    JOIN franquias f ON f.id = c.franquia_id
+    WHERE e.status != 'Vendido' {filtro_sql}
+""", params if params else None)["n"][0]
+
+tot_cat = query_df(f"""
+    SELECT COUNT(*) AS n
+    FROM cartas_catalogo c
+    JOIN franquias f ON f.id = c.franquia_id
+    WHERE 1=1 {filtro_sql}
+""", params if params else None)["n"][0]
+
+tot_gasto = query_df(f"""
+    SELECT COALESCE(SUM(m.valor_total), 0) AS n
+    FROM movimentacoes m
+    JOIN cartas_catalogo c ON c.id = m.carta_id
+    JOIN franquias f ON f.id = c.franquia_id
+    WHERE m.tipo = 'COMPRA' {filtro_sql}
+""", params if params else None)["n"][0]
+
+tot_venda = query_df(f"""
+    SELECT COALESCE(SUM(m.valor_total), 0) AS n
+    FROM movimentacoes m
+    JOIN cartas_catalogo c ON c.id = m.carta_id
+    JOIN franquias f ON f.id = c.franquia_id
+    WHERE m.tipo = 'VENDA' {filtro_sql}
+""", params if params else None)["n"][0]
+
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Ativos no Estoque", int(tot_est))
+c2.metric("Modelos (Catálogo)", int(tot_cat))
+c3.metric("Total Compras (R$)", f"{tot_gasto:.2f}")
+c4.metric("Total Vendas (R$)", f"{tot_venda:.2f}")
+
+st.markdown("---")
+
+# Barra de busca, filtros e seletor de visualização
+col_b1, col_b2, col_b3 = st.columns([3, 1.5, 1.5])
+busca = col_b1.text_input("🔎 Buscar carta, código ou local:", placeholder="Ex: Dark Magician, LOB-005, Pasta 1...")
+status_filtro = col_b2.selectbox("Status", ["Ativos (Exceto Vendido)", "Todos", "Colecao", "Em Deck", "Para Troca", "A Venda", "Vendido"])
+modo_vis = col_b3.selectbox("Visualização", ["Tabela (Editável)", "Cards com Fotos"])
+
+# Seletor de colunas visíveis (igual ao botão de colunas do print)
+TODAS_COLUNAS = {
+    "id": "ID",
+    "codigo_set": "Código",
+    "nome": "Carta",
+    "franquia": "Franquia",
+    "raridade": "Raridade",
+    "condicao": "Condição",
+    "idioma": "Idioma",
+    "localizacao": "Local Alocado",
+    "status": "Status",
+    "valor_compra": "Custo (R$)",
+}
+colunas_escolhidas = st.multiselect(
+    "⚙️ Colunas visíveis na tabela:",
+    options=list(TODAS_COLUNAS.values()),
+    default=["ID", "Código", "Carta", "Franquia", "Raridade", "Condição", "Idioma", "Local Alocado", "Status", "Custo (R$)"],
+)
+
+# Monta WHERE
+where_clauses = ["1=1"]
+q_params = []
+
+if franquia_sel != "Todas":
+    where_clauses.append("f.nome = %s")
+    q_params.append(franquia_sel)
+
+if status_filtro == "Ativos (Exceto Vendido)":
+    where_clauses.append("e.status != 'Vendido'")
+elif status_filtro != "Todos":
+    where_clauses.append("e.status = %s")
+    q_params.append(status_filtro)
+
+if busca.strip():
+    like_val = f"%{busca.strip()}%"
+    where_clauses.append("(c.nome LIKE %s OR c.codigo_set LIKE %s OR e.localizacao LIKE %s)")
+    q_params.extend([like_val, like_val, like_val])
+
+# Total de registros para paginação
+sql_count = f"""
+    SELECT COUNT(*) AS n
+    FROM estoque_itens e
+    JOIN cartas_catalogo c ON c.id = e.carta_id
+    JOIN franquias f ON f.id = c.franquia_id
+    WHERE {" AND ".join(where_clauses)}
+"""
+total_registros = int(query_df(sql_count, q_params if q_params else None)["n"][0])
+
+# Barra de paginação (Showing X to Y of Z rows | rows per page | Previous / Next)
+p_col1, p_col2, p_col3, p_col4, p_col5 = st.columns([2, 1.3, 1.7, 1, 1])
+linhas_por_pag = p_col2.selectbox("Linhas por página", [10, 20, 50, 100], index=1, label_visibility="collapsed")
+total_paginas = max(1, math.ceil(total_registros / linhas_por_pag))
+
+if st.session_state["pagina_atual"] > total_paginas:
+    st.session_state["pagina_atual"] = total_paginas
+
+offset = (st.session_state["pagina_atual"] - 1) * linhas_por_pag
+inicio_exib = 0 if total_registros == 0 else offset + 1
+fim_exib = min(offset + linhas_por_pag, total_registros)
+
+p_col1.markdown(f"**Mostrando {inicio_exib} a {fim_exib} de {total_registros} registros**")
+p_col3.markdown(f"Página **{st.session_state['pagina_atual']}** de **{total_paginas}**")
+
+if p_col4.button("⬅️ Anterior", disabled=(st.session_state["pagina_atual"] <= 1)):
+    st.session_state["pagina_atual"] -= 1
+    st.rerun()
+
+if p_col5.button("Próxima ➡️", disabled=(st.session_state["pagina_atual"] >= total_paginas)):
+    st.session_state["pagina_atual"] += 1
+    st.rerun()
+
+# Busca os dados da página atual
+sql_ativos = f"""
+    SELECT e.id, c.codigo_set, c.nome, f.nome AS franquia, c.raridade,
+           e.condicao, e.idioma, e.localizacao, e.status, e.valor_compra, e.foto_real
+    FROM estoque_itens e
+    JOIN cartas_catalogo c ON c.id = e.carta_id
+    JOIN franquias f ON f.id = c.franquia_id
+    WHERE {" AND ".join(where_clauses)}
+    ORDER BY e.id DESC
+    LIMIT %s OFFSET %s
+"""
+df = query_df(sql_ativos, (q_params + [linhas_por_pag, offset]))
+
+if df.empty:
+    st.info("Nenhum ativo encontrado com esses filtros. Use **Catálogo** e **Estoque & Fotos** no menu lateral para cadastrar.")
+else:
+    if modo_vis == "Tabela (Editável)":
+        df_tabela = df.drop(columns=["foto_real"]).rename(columns=TODAS_COLUNAS)
+        if not colunas_escolhidas:
+            colunas_escolhidas = ["ID", "Carta"]
+        cols_final = [c for c in colunas_escolhidas if c in df_tabela.columns]
+        st.dataframe(df_tabela[cols_final], use_container_width=True, hide_index=True)
+
+        # Seção rápida de edição/exclusão abaixo da tabela
+        st.markdown("---")
+        with st.expander("✏️ Editar ou Excluir um item desta página"):
+            mapa_itens = {
+                f"#{r['id']} — {r['nome']} ({r['codigo_set'] or 'S/N'}) | {r['status']}": r
+                for _, r in df.iterrows()
+            }
+            item_sel_key = st.selectbox("Escolha o ativo:", list(mapa_itens.keys()))
+            row = mapa_itens[item_sel_key]
+            item_id = int(row["id"])
+
+            with st.form(f"form_tab_edit_{item_id}"):
+                ec1, ec2, ec3, ec4, ec5 = st.columns(5)
+                cond_opcoes = ["NM", "LP", "MP", "HP", "D"]
+                idx_cond = cond_opcoes.index(row["condicao"]) if row["condicao"] in cond_opcoes else 0
+                nova_cond = ec1.selectbox("Condição", cond_opcoes, index=idx_cond)
+                novo_idioma = ec2.text_input("Idioma", value=row["idioma"] or "PT")
+                status_opcoes = ["Colecao", "Em Deck", "Para Troca", "A Venda", "Vendido"]
+                idx_status = status_opcoes.index(row["status"]) if row["status"] in status_opcoes else 0
+                novo_status = ec3.selectbox("Status", status_opcoes, index=idx_status)
+
+                opcoes_loc = lista_locais.copy()
+                if row["localizacao"] and row["localizacao"] not in opcoes_loc:
+                    opcoes_loc.append(row["localizacao"])
+                idx_loc = opcoes_loc.index(row["localizacao"]) if row["localizacao"] in opcoes_loc else 0
+                novo_local = ec4.selectbox("Local Alocado", opcoes_loc, index=idx_loc)
+                novo_valor = ec5.number_input("Custo (R$)", min_value=0.0, value=float(row["valor_compra"] or 0.0), format="%.2f")
+
+                b1, b2 = st.columns([1, 1])
+                salvar = b1.form_submit_button("💾 Salvar Alterações")
+                excluir = b2.form_submit_button("🗑️ Excluir Item")
+
+                if salvar:
+                    execute(
+                        """UPDATE estoque_itens
+                           SET condicao=%s, idioma=%s, status=%s, localizacao=%s, valor_compra=%s
+                           WHERE id=%s""",
+                        (nova_cond, novo_idioma, novo_status, novo_local, novo_valor, item_id)
+                    )
+                    st.success(f"Ativo #{item_id} atualizado!")
+                    st.rerun()
+                if excluir:
+                    execute("DELETE FROM estoque_itens WHERE id = %s", (item_id,))
+                    st.success(f"Ativo #{item_id} excluído!")
+                    st.rerun()
+    else:
+        for _, row in df.iterrows():
+            item_id = int(row["id"])
+            with st.container(border=True):
+                col_img, col_info, col_loc, col_val, col_act = st.columns([0.9, 3.6, 1.8, 1.3, 1.1])
+                with col_img:
+                    if row["foto_real"] and os.path.exists(row["foto_real"]):
+                        st.image(row["foto_real"], width=70)
+                    else:
+                        st.caption("Sem foto")
+                with col_info:
+                    st.markdown(f"**#{item_id} — {row['nome']}** (`{row['codigo_set'] or 'S/N'}`)")
+                    st.caption(f"{row['franquia']}  |  {row['raridade'] or 'Comum'}  |  {row['condicao']} / {row['idioma']}")
+                with col_loc:
+                    st.write(f"📍 {row['localizacao'] or 'Não alocado'}")
+                    st.write(f"🏷️ **{row['status']}**")
+                with col_val:
+                    st.metric("Custo", f"R$ {float(row['valor_compra'] or 0):.2f}")
+                with col_act:
+                    if st.button("✏️ Editar", key=f"edit_{item_id}"):
+                        st.session_state["editando_id"] = None if st.session_state["editando_id"] == item_id else item_id
+                        st.rerun()
+                    if st.button("🗑️ Excluir", key=f"del_{item_id}"):
+                        execute("DELETE FROM estoque_itens WHERE id = %s", (item_id,))
+                        if st.session_state["editando_id"] == item_id:
+                            st.session_state["editando_id"] = None
+                        st.success(f"Item #{item_id} excluído!")
+                        st.rerun()
+
+                if st.session_state["editando_id"] == item_id:
+                    with st.form(key=f"form_edit_{item_id}"):
+                        ec1, ec2, ec3, ec4, ec5 = st.columns(5)
+                        cond_opcoes = ["NM", "LP", "MP", "HP", "D"]
+                        idx_cond = cond_opcoes.index(row["condicao"]) if row["condicao"] in cond_opcoes else 0
+                        nova_cond = ec1.selectbox("Condição", cond_opcoes, index=idx_cond)
+                        novo_idioma = ec2.text_input("Idioma", value=row["idioma"] or "PT")
+                        status_opcoes = ["Colecao", "Em Deck", "Para Troca", "A Venda", "Vendido"]
+                        idx_status = status_opcoes.index(row["status"]) if row["status"] in status_opcoes else 0
+                        novo_status = ec3.selectbox("Status", status_opcoes, index=idx_status)
+
+                        opcoes_loc = lista_locais.copy()
+                        if row["localizacao"] and row["localizacao"] not in opcoes_loc:
+                            opcoes_loc.append(row["localizacao"])
+                        idx_loc = opcoes_loc.index(row["localizacao"]) if row["localizacao"] in opcoes_loc else 0
+                        novo_local = ec4.selectbox("Local Alocado", opcoes_loc, index=idx_loc)
+                        novo_valor = ec5.number_input("Custo (R$)", min_value=0.0, value=float(row["valor_compra"] or 0.0), format="%.2f")
+
+                        b_save, b_cancel = st.columns([1, 4])
+                        if b_save.form_submit_button("💾 Salvar Alterações"):
+                            execute(
+                                """UPDATE estoque_itens
+                                   SET condicao=%s, idioma=%s, status=%s, localizacao=%s, valor_compra=%s
+                                   WHERE id=%s""",
+                                (nova_cond, novo_idioma, novo_status, novo_local, novo_valor, item_id)
+                            )
+                            st.session_state["editando_id"] = None
+                            st.success(f"Ativo #{item_id} atualizado!")
+                            st.rerun()
+                        if b_cancel.form_submit_button("Cancelar"):
+                            st.session_state["editando_id"] = None
+                            st.rerun()
