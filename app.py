@@ -33,9 +33,9 @@ with st.sidebar:
     if st.button("🖼️ Minha Coleção", width="stretch"):
         st.switch_page("pages/2_Minha_Colecao.py")
     if st.button("💰 Financeiro", width="stretch"):
-        st.switch_page("pages/3_Financeiro.py")
+        st.switch_page("pages/5_Financeiro.py")
     if st.button("🃏 Decks", width="stretch"):
-        st.switch_page("pages/4_Decks.py")
+        st.switch_page("pages/6_Decks.py")
 
 # Filtros globais
 filtro_sql = ""
@@ -227,10 +227,11 @@ if p_col5.button("Próxima ➡️", disabled=(st.session_state["pagina_atual"] >
     st.session_state["pagina_atual"] += 1
     st.rerun()
 
-# Busca os dados da página atual
+# Busca os dados da página atual (agora trazendo também imagem_url oficial)
 sql_ativos = f"""
     SELECT e.id, c.codigo_set, c.nome, f.nome AS franquia, c.raridade,
-           e.condicao, e.idioma, e.localizacao, e.status, e.valor_compra, e.foto_real
+           e.condicao, e.idioma, e.localizacao, e.status, e.valor_compra,
+           e.foto_real, COALESCE(NULLIF(c.imagem_url, ''), '') AS imagem_url
     FROM estoque_itens e
     JOIN cartas_catalogo c ON c.id = e.carta_id
     JOIN franquias f ON f.id = c.franquia_id
@@ -244,7 +245,7 @@ if df.empty:
     st.info("Nenhum ativo encontrado com esses filtros. Use **Catálogo** e **Estoque & Fotos** no menu lateral para cadastrar.")
 else:
     if modo_vis == "Tabela (Editável)":
-        df_tabela = df.drop(columns=["foto_real"]).rename(columns=TODAS_COLUNAS)
+        df_tabela = df.drop(columns=["foto_real", "imagem_url"]).rename(columns=TODAS_COLUNAS)
         if not colunas_escolhidas:
             colunas_escolhidas = ["ID", "Carta"]
         cols_final = [c for c in colunas_escolhidas if c in df_tabela.columns]
@@ -300,8 +301,12 @@ else:
             with st.container(border=True):
                 col_img, col_info, col_loc, col_val, col_act = st.columns([0.9, 3.6, 1.8, 1.3, 1.1])
                 with col_img:
-                    if row["foto_real"] and os.path.exists(row["foto_real"]):
-                        st.image(row["foto_real"], width=70)
+                    foto_local = row["foto_real"] or ""
+                    img_oficial = row["imagem_url"] or ""
+                    if foto_local and (foto_local.startswith("http") or os.path.exists(foto_local)):
+                        st.image(foto_local, width=70)
+                    elif img_oficial:
+                        st.image(img_oficial, width=70)
                     else:
                         st.caption("Sem foto")
                 with col_info:
