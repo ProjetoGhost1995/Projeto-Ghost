@@ -149,4 +149,7 @@ else:
     cols = st.columns(5)
     for idx, row in enumerate(fatia.itertuples()):
         with cols[idx % 5]:
-            if
+            if row.imagem_url:
+                st.image(row.imagem_url, use_container_width=True)
+            badge = f"✅ **{row.qtd_estoque}x** no estoque" if row.qtd_estoque > 0 else "⚪ Não possuo"
+            st.markdown(f"**{row.nome}**  \n{badge}")
