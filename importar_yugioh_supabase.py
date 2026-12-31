@@ -8,7 +8,7 @@ DB_CONFIG = {
     "port": 6543,
     "database": "postgres",
     "user": "postgres.wywyniujkwvlvrlttbsz",
-    "password": "SUA_SENHA_DO_SUPABASE_AQUI",
+    "password": "R@a39827341",
 }
 
 print("1/4 Baixando todas as cartas de Yu-Gi-Oh! da API YGOPRODeck...")
