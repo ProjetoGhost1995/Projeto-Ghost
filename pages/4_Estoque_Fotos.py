@@ -1,95 +1,166 @@
 import os
-import time
 import streamlit as st
 from database import query_df, execute
-from ui_theme import aplicar_tema
+from ui_theme import aplicar_tema, kpi_card
 
-aplicar_tema("Estoque & Fotos", "Movimentação de Estoque")
+aplicar_tema("Estoque & Fotos", "Gerencie fotos reais, condições e edite os itens físicos da sua coleção.")
 
-st.markdown("<h1 style='margin:0 0 4px 0;font-size:1.9rem;letter-spacing:-0.03em;'>Estoque & Fotos</h1>", unsafe_allow_html=True)
-st.markdown("<p style='margin:0 0 20px 0;color:#94a3b8;font-size:0.95rem;'>Registre entradas, saídas e vincule fotos reais das suas cartas direto pelo PC ou celular.</p>", unsafe_allow_html=True)
+PASTA_FOTOS = "fotos_estoque"
+os.makedirs(PASTA_FOTOS, exist_ok=True)
 
-FOTOS_DIR = r"C:\Ghost\fotos_reais"
-os.makedirs(FOTOS_DIR, exist_ok=True)
-
-cartas = query_df("SELECT id, nome, codigo_set FROM cartas_catalogo ORDER BY nome")
 locais_df = query_df("SELECT nome FROM locais ORDER BY nome")
 lista_locais = locais_df["nome"].tolist() if not locais_df.empty else ["Pasta Principal"]
 
-if cartas.empty:
-    st.info("Cadastre pelo menos uma carta no menu **Catálogo** primeiro.")
-else:
-    opcoes = {f"{r['nome']} ({r['codigo_set'] or 'S/N'}) [#{r['id']}]": r["id"] for _, r in cartas.iterrows()}
-    aba_ent, aba_sai = st.tabs(["Entrada (Compra / Troca)", "Saída (Venda / Troca)"])
+sql = """
+SELECT
+    e.id,
+    e.carta_id,
+    c.nome,
+    COALESCE(f.nome, 'Sem franquia') AS card_game,
+    COALESCE(c.codigo_set, '') AS codigo_set,
+    COALESCE(c.raridade, '') AS raridade,
+    COALESCE(e.condicao, 'NM') AS condicao,
+    COALESCE(e.idioma, 'PT') AS idioma,
+    COALESCE(e.localizacao, '—') AS localizacao,
+    COALESCE(e.status, 'Colecao') AS status,
+    COALESCE(e.valor_compra, 0) AS valor_compra,
+    COALESCE(NULLIF(e.foto_real, ''), '') AS foto_real,
+    COALESCE(NULLIF(c.imagem_url, ''), '') AS imagem_oficial
+FROM estoque_itens e
+JOIN cartas_catalogo c ON c.id = e.carta_id
+LEFT JOIN franquias f ON f.id = c.franquia_id
+ORDER BY e.id DESC
+"""
+df = query_df(sql)
 
-    with aba_ent:
-        modo_foto = st.radio(
-            "Origem da foto:",
-            ["Galeria / Arquivo (no celular também abre a Câmera)", "Câmera ao vivo"],
-            horizontal=True,
-        )
-        with st.container(border=True):
-            with st.form("form_entrada", clear_on_submit=True):
-                escolha = st.selectbox("Carta", list(opcoes.keys()))
-                c1, c2, c3 = st.columns(3)
-                condicao = c1.selectbox("Condição", ["NM", "LP", "MP", "HP", "D"])
-                idioma = c2.text_input("Idioma", value="PT")
-                status = c3.selectbox("Status", ["Colecao", "Em Deck", "Para Troca", "A Venda"])
-                c4, c5, c6 = st.columns(3)
-                localizacao = c4.selectbox("Local Alocado", lista_locais)
-                valor = c5.number_input("Valor Pago (R$)", min_value=0.0, format="%.2f")
-                tipo_mov = c6.selectbox("Tipo de Entrada", ["COMPRA", "TROCA_ENTRADA", "AJUSTE"])
-                contraparte = st.text_input("Loja / Pessoa")
+if df.empty:
+    st.info("Seu estoque ainda está vazio. Use **Adicionar Carta** para cadastrar suas primeiras cartas.")
+    st.stop()
 
-                if modo_foto == "Câmera ao vivo":
-                    foto = st.camera_input("Aponte para a carta e tire a foto")
-                else:
-                    foto = st.file_uploader("Foto real da carta (opcional)", type=["jpg", "jpeg", "png"])
+# KPIs
+tot_itens = len(df)
+com_foto_real = int((df["foto_real"] != "").sum())
+sem_foto_real = tot_itens - com_foto_real
 
-                if st.form_submit_button("Registrar Entrada"):
-                    carta_id = opcoes[escolha]
-                    foto_path = None
-                    if foto:
-                        nome_arq = f"carta_{carta_id}_{int(time.time())}.jpg"
-                        foto_path = os.path.join(FOTOS_DIR, nome_arq)
-                        with open(foto_path, "wb") as f:
-                            f.write(foto.getbuffer())
-                    item_id = execute(
-                        """INSERT INTO estoque_itens (carta_id, condicao, idioma, localizacao, status, valor_compra, foto_real)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-                        (carta_id, condicao, idioma, localizacao, status, valor, foto_path)
-                    )
-                    execute(
-                        """INSERT INTO movimentacoes (estoque_item_id, carta_id, tipo, quantidade, valor_unitario, valor_total, contraparte)
-                           VALUES (%s,%s,%s,1,%s,%s,%s)""",
-                        (item_id, carta_id, tipo_mov, valor, valor, contraparte)
-                    )
-                    st.success("Entrada e foto registradas com sucesso!")
+c1, c2, c3 = st.columns(3)
+with c1:
+    kpi_card("Itens no Estoque", f"{tot_itens}", "Unidades físicas", "blue")
+with c2:
+    kpi_card("Com Foto Real", f"{com_foto_real}", "Fotos personalizadas", "green")
+with c3:
+    kpi_card("Sem Foto Real", f"{sem_foto_real}", "Usando arte oficial", "orange")
 
-    with aba_sai:
-        itens_disp = query_df("""
-            SELECT e.id, c.id AS carta_id, c.nome, c.codigo_set, e.condicao, e.idioma, e.localizacao
-            FROM estoque_itens e JOIN cartas_catalogo c ON c.id = e.carta_id
-            WHERE e.status != 'Vendido'
-            ORDER BY c.nome
-        """)
-        if itens_disp.empty:
-            st.info("Nenhum item disponível no estoque.")
-        else:
-            map_disp = {f"[#{r['id']}] {r['nome']} ({r['codigo_set'] or 'S/N'}) · {r['condicao']}/{r['idioma']} · {r['localizacao'] or ''}": (r["id"], r["carta_id"]) for _, r in itens_disp.iterrows()}
-            with st.container(border=True):
-                with st.form("form_saida", clear_on_submit=True):
-                    item_sel = st.selectbox("Qual cópia está saindo?", list(map_disp.keys()))
-                    c1, c2 = st.columns(2)
-                    tipo_sai = c1.selectbox("Motivo", ["VENDA", "TROCA_SAIDA", "AJUSTE"])
-                    valor_sai = c2.number_input("Valor da Venda (R$)", min_value=0.0, format="%.2f")
-                    pessoa = st.text_input("Comprador / Pessoa da Troca")
-                    if st.form_submit_button("Registrar Saída"):
-                        item_id, carta_id = map_disp[item_sel]
-                        execute("UPDATE estoque_itens SET status='Vendido' WHERE id=%s", (item_id,))
-                        execute(
-                            """INSERT INTO movimentacoes (estoque_item_id, carta_id, tipo, quantidade, valor_unitario, valor_total, contraparte)
-                               VALUES (%s,%s,%s,1,%s,%s,%s)""",
-                            (item_id, carta_id, tipo_sai, valor_sai, valor_sai, pessoa)
-                        )
-                        st.success("Saída registrada com sucesso!")
+# Filtros
+f1, f2, f3 = st.columns([2.2, 1.2, 1.2])
+with f1:
+    busca = st.text_input("Buscar por nome, código ou ID", placeholder="Ex.: Dark Magician, #12, Pasta 1...")
+with f2:
+    status_op = ["Todos", "Colecao", "Em Deck", "Para Troca", "A Venda", "Vendido"]
+    sel_status = st.selectbox("Status", status_op)
+with f3:
+    filtro_foto = st.selectbox("Filtro de Foto", ["Todos", "Sem Foto Real", "Com Foto Real"])
+
+filt = df.copy()
+if busca.strip():
+    t = busca.strip()
+    m = (
+        filt["nome"].str.contains(t, case=False, na=False)
+        | filt["codigo_set"].str.contains(t, case=False, na=False)
+        | filt["localizacao"].str.contains(t, case=False, na=False)
+        | filt["id"].astype(str).str.contains(t.replace("#", ""), na=False)
+    )
+    filt = filt[m]
+if sel_status != "Todos":
+    filt = filt[filt["status"] == sel_status]
+if filtro_foto == "Sem Foto Real":
+    filt = filt[filt["foto_real"] == ""]
+elif filtro_foto == "Com Foto Real":
+    filt = filt[filt["foto_real"] != ""]
+
+if filt.empty:
+    st.warning("Nenhum item encontrado com os filtros atuais.")
+    st.stop()
+
+# Seletor do item para gerenciar foto e dados
+opcoes = {
+    f"#{int(r['id'])} — {r['nome']} ({r['codigo_set'] or 'S/N'}) | {r['condicao']} | {r['status']}": r
+    for _, r in filt.iterrows()
+}
+st.markdown("---")
+sel_lbl = st.selectbox("Selecione o item para editar ou atualizar a foto:", list(opcoes.keys()))
+item = opcoes[sel_lbl]
+item_id = int(item["id"])
+
+col_img, col_form = st.columns([1, 2], gap="large")
+
+with col_img:
+    st.markdown('<div class="ghost-card" style="text-align:center;">', unsafe_allow_html=True)
+    foto_atual = item["foto_real"]
+    img_of = item["imagem_oficial"]
+    if foto_atual and (foto_atual.startswith("http") or os.path.exists(foto_atual)):
+        st.image(foto_atual, width="stretch", caption="📸 Foto Real atual")
+    elif img_of:
+        st.image(img_of, width="stretch", caption="🎨 Arte Oficial (sem foto real)")
+    else:
+        st.caption("Sem imagem disponível")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+with col_form:
+    with st.form(f"form_est_foto_{item_id}"):
+        st.markdown(f"#### ✏️ Editar Item #{item_id} — {item['nome']}")
+        ec1, ec2, ec3 = st.columns(3)
+        conds = ["NM", "LP", "MP", "HP", "D"]
+        idx_c = conds.index(item["condicao"]) if item["condicao"] in conds else 0
+        nova_cond = ec1.selectbox("Condição", conds, index=idx_c)
+        novo_idioma = ec2.text_input("Idioma", value=item["idioma"])
+        status_lista = ["Colecao", "Em Deck", "Para Troca", "A Venda", "Vendido"]
+        idx_s = status_lista.index(item["status"]) if item["status"] in status_lista else 0
+        novo_status = ec3.selectbox("Status", status_lista, index=idx_s)
+
+        ec4, ec5 = st.columns(2)
+        op_loc = lista_locais.copy()
+        if item["localizacao"] and item["localizacao"] not in op_loc:
+            op_loc.append(item["localizacao"])
+        idx_l = op_loc.index(item["localizacao"]) if item["localizacao"] in op_loc else 0
+        novo_local = ec4.selectbox("Local Alocado", op_loc, index=idx_l)
+        novo_valor = ec5.number_input("Custo (R$)", min_value=0.0, value=float(item["valor_compra"] or 0.0), format="%.2f")
+
+        st.markdown("##### 📸 Foto Real da Carta")
+        nova_url = st.text_input("Link (URL) da foto real (opcional)", value=foto_atual if foto_atual.startswith("http") else "")
+        arquivo_foto = st.file_uploader("Ou envie uma foto do computador/celular", type=["png", "jpg", "jpeg", "webp"])
+
+        b1, b2, b3 = st.columns([1.5, 1, 1])
+        salvar = b1.form_submit_button("💾 Salvar Alterações", type="primary", width="stretch")
+        limpar_foto = b2.form_submit_button("🧹 Remover Foto Real", width="stretch")
+        excluir = b3.form_submit_button("🗑️ Excluir Item", width="stretch")
+
+        if salvar:
+            caminho_foto = foto_atual
+            if arquivo_foto is not None:
+                ext = os.path.splitext(arquivo_foto.name)[1].lower() or ".jpg"
+                caminho_foto = os.path.join(PASTA_FOTOS, f"item_{item_id}{ext}")
+                with open(caminho_foto, "wb") as f:
+                    f.write(arquivo_foto.getbuffer())
+            elif nova_url.strip():
+                caminho_foto = nova_url.strip()
+
+            execute(
+                """
+                UPDATE estoque_itens
+                SET condicao=%s, idioma=%s, status=%s, localizacao=%s, valor_compra=%s, foto_real=%s
+                WHERE id=%s
+                """,
+                (nova_cond, novo_idioma.strip(), novo_status, novo_local, float(novo_valor), caminho_foto, item_id),
+            )
+            st.success(f"Item #{item_id} atualizado com sucesso!")
+            st.rerun()
+
+        if limpar_foto:
+            execute("UPDATE estoque_itens SET foto_real = NULL WHERE id = %s", (item_id,))
+            st.success("Foto real removida! O item voltará a exibir a arte oficial.")
+            st.rerun()
+
+        if excluir:
+            execute("DELETE FROM estoque_itens WHERE id = %s", (item_id,))
+            st.success(f"Item #{item_id} excluído do estoque!")
+            st.rerun()
