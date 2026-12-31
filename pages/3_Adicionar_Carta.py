@@ -4,37 +4,82 @@ from database import query_df, get_connection
 from ui_theme import aplicar_tema
 from tcg_apis import buscar_carta
 
-aplicar_tema("Adicionar Carta", "Cadastre novas cartas em poucos segundos usando busca automática ou entrada manual.")
+aplicar_tema(
+    "Adicionar Carta",
+    "Cadastre novas cartas em poucos segundos usando autocomplete do catálogo, busca na API ou entrada manual.",
+)
 
 # Carrega locais existentes no banco
 locais_df = query_df("SELECT nome FROM locais ORDER BY nome")
 lista_locais = locais_df["nome"].tolist() if not locais_df.empty else ["Pasta Principal"]
 
-# Etapa 1 — Identificação (busca nas APIs)
+# Etapa 1 — Identificação (Autocomplete estilo Google + API opcional)
 st.markdown('<div class="ghost-card">', unsafe_allow_html=True)
 st.markdown("#### 1. Identificação")
-c1, c2, c3 = st.columns([1.2, 2.2, 0.8])
-with c1:
-    game = st.selectbox("Card Game", ["Yu-Gi-Oh!", "Pokémon TCG", "Magic: The Gathering", "Outro"])
-with c2:
-    termo = st.text_input("Pesquisar carta na API", placeholder="Digite o nome da carta (ex: Dark Magician, Charizard)...")
-with c3:
-    st.write("")
-    st.write("")
-    pesquisar = st.button("Buscar", type="primary", width="stretch")
 
-if pesquisar and termo.strip():
-    with st.spinner("Consultando catálogo oficial..."):
-        st.session_state["resultados_api"] = buscar_carta(game, termo.strip())
+game = st.selectbox("Card Game", ["Yu-Gi-Oh!", "Pokémon TCG", "Magic: The Gathering", "Outro"])
+
+# Busca todas as cartas já no catálogo para o autocomplete instantâneo
+cat_df = query_df(
+    """
+    SELECT c.id, c.nome, COALESCE(c.imagem_url, '') AS imagem_url, COALESCE(f.nome, '') AS franquia
+    FROM cartas_catalogo c
+    LEFT JOIN franquias f ON f.id = c.franquia_id
+    ORDER BY c.nome ASC
+    """
+)
+if not cat_df.empty and game != "Outro":
+    cat_filtrado = cat_df[cat_df["franquia"] == game]
+    if cat_filtrado.empty:
+        cat_filtrado = cat_df
+else:
+    cat_filtrado = cat_df
+
+nomes_catalogo = cat_filtrado["nome"].tolist() if not cat_filtrado.empty else []
+
+st.caption("Digite parte do nome abaixo para ver sugestões instantâneas (estilo Google):")
+carta_escolhida_nome = st.selectbox(
+    "Buscar no catálogo (digite para filtrar)",
+    options=[""] + nomes_catalogo,
+    index=0,
+    placeholder="Ex.: Ash Blossom, Dark Magician, Toon...",
+)
 
 selecionada = None
-resultados = st.session_state.get("resultados_api", [])
-if resultados:
-    opcoes = [f"{r['nome']} ({r['codigo']} • {r['raridade']})" for r in resultados]
-    idx = st.selectbox("Selecione a carta encontrada", range(len(opcoes)), format_func=lambda i: opcoes[i])
-    selecionada = resultados[idx]
-    if selecionada.get("imagem"):
-        st.image(selecionada["imagem"], width=160)
+if carta_escolhida_nome:
+    linha = cat_filtrado[cat_filtrado["nome"] == carta_escolhida_nome].iloc[0]
+    selecionada = {
+        "nome": linha["nome"],
+        "imagem": linha["imagem_url"],
+    }
+
+# Opção secundária: buscar na API caso a carta ainda não exista no catálogo
+with st.expander("Não achou no catálogo? Buscar na API oficial"):
+    c2, c3 = st.columns([2.6, 0.9])
+    with c2:
+        termo = st.text_input("Pesquisar carta na API", placeholder="Digite o nome exato ou parcial...")
+    with c3:
+        st.write("")
+        st.write("")
+        pesquisar = st.button("Buscar", type="primary", width="stretch")
+
+    if pesquisar and termo.strip():
+        with st.spinner("Consultando catálogo oficial..."):
+            st.session_state["resultados_api"] = buscar_carta(game, termo.strip())
+
+    resultados = st.session_state.get("resultados_api", [])
+    if resultados:
+        opcoes = [r["nome"] for r in resultados]
+        idx = st.selectbox("Selecione a carta encontrada na API", range(len(opcoes)), format_func=lambda i: opcoes[i])
+        r_api = resultados[idx]
+        selecionada = {
+            "nome": r_api.get("nome", ""),
+            "imagem": r_api.get("imagem", ""),
+        }
+
+if selecionada and selecionada.get("imagem"):
+    st.image(selecionada["imagem"], width=160)
+
 st.markdown("</div>", unsafe_allow_html=True)
 
 # Etapas 2 e 3 — Coleção e Financeiro
@@ -43,9 +88,9 @@ with st.form("form_cadastro_rapido", clear_on_submit=True):
     a1, a2, a3 = st.columns(3)
     with a1:
         nome = st.text_input("Nome da carta *", value=selecionada["nome"] if selecionada else "")
-        codigo = st.text_input("Código do Set", value=selecionada["codigo"] if selecionada else "")
+        codigo = st.text_input("Código do Set (opcional)", value="", placeholder="Ex.: MP22-EN257")
     with a2:
-        raridade = st.text_input("Raridade", value=selecionada["raridade"] if selecionada else "Common")
+        raridade = st.text_input("Raridade (opcional)", value="", placeholder="Ex.: Secret Rare, Common...")
         localizacao = st.selectbox("Local Alocado", lista_locais)
     with a3:
         idioma = st.selectbox("Idioma", ["PT", "EN", "JP", "ES", "Outro"])
@@ -64,7 +109,10 @@ with st.form("form_cadastro_rapido", clear_on_submit=True):
     with f1:
         preco_unit = st.number_input("Preço pago por unidade (R$)", min_value=0.0, value=0.0, step=0.50, format="%.2f")
     with f2:
-        st.metric("Valor total da aquisição", f"R$ {preco_unit * quantidade:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+        st.metric(
+            "Valor total da aquisição",
+            f"R$ {preco_unit * quantidade:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+        )
 
     contraparte = st.text_input("Loja / Vendedor (opcional)", placeholder="Ex: LigaYugioh, Loja Local, Troca...")
     imagem_url = selecionada["imagem"] if selecionada else ""
