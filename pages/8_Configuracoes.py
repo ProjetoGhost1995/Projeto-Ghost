@@ -48,18 +48,46 @@ if st.button("Atualizar Catálogo Yu-Gi-Oh!", type="primary"):
             registros = []
             for c in todas_cartas:
                 nome = c.get("name", "")[:250]
-                codigo = str(c.get("id", ""))
+                codigo_base = str(c.get("id", ""))
                 sets = c.get("card_sets", [])
-                set_code = sets[0].get("set_code", codigo) if sets else codigo
-                imgs = c.get("card_images", [])
-                imagem_url = imgs[0].get("image_url", "") if imgs else ""
-                registros.append((nome, franquia_id, set_code, imagem_url))
+                codigo_set = sets[0].get("set_code", codigo_base) if sets else codigo_base
+                raridade = sets[0].get("set_rarity", "") if sets else ""
+                tipo = c.get("type", "")
+                atributo = c.get("attribute", "") or ""
+                nivel_custo = c.get("level") if c.get("level") is not None else c.get("linkval")
+                ataque = c.get("atk")
+                defesa = c.get("def")
+                descricao = c.get("desc", "")
+
+                registros.append((
+                    franquia_id,
+                    codigo_set,
+                    nome,
+                    raridade,
+                    tipo,
+                    atributo,
+                    nivel_custo,
+                    ataque,
+                    defesa,
+                    descricao,
+                ))
 
         with st.spinner("3/3 Gravando no Supabase (pode levar 15 a 30 segundos)..."):
             execute_values(
                 cur,
                 """
-                INSERT INTO cartas_catalogo (nome, franquia_id, codigo_carta, imagem_url)
+                INSERT INTO cartas_catalogo (
+                    franquia_id,
+                    codigo_set,
+                    nome,
+                    raridade,
+                    tipo,
+                    atributo,
+                    nivel_custo,
+                    ataque,
+                    defesa,
+                    descricao
+                )
                 VALUES %s
                 ON CONFLICT DO NOTHING;
                 """,
@@ -77,10 +105,6 @@ if st.button("Atualizar Catálogo Yu-Gi-Oh!", type="primary"):
         )
     except Exception as e:
         st.error(f"Erro ao atualizar catálogo: {e}")
-        st.caption(
-            "Se o erro mencionar nome de coluna (ex.: `franquia_id` ou `codigo_carta`), "
-            "basta ajustar no INSERT para o nome exato da sua tabela `cartas_catalogo`."
-        )
 
 st.markdown("</div>", unsafe_allow_html=True)
 
