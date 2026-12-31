@@ -2,10 +2,9 @@ import os
 import math
 import streamlit as st
 from database import query_df, execute
-from ui_theme import aplicar_tema
+from ui_theme import aplicar_tema, kpi_card
 
-# Fixa o ícone yugi2.png na aba do navegador e o título "Ativos"
-aplicar_tema("Ativos", "Ativos › Estoque de Cartas")
+aplicar_tema("Dashboard", "Visão geral e gestão rápida da sua coleção TCG")
 
 # Estado para paginação e edição
 if "pagina_atual" not in st.session_state:
@@ -22,62 +21,137 @@ lista_locais = locais_df["nome"].tolist() if not locais_df.empty else ["Pasta Pr
 
 with st.sidebar:
     st.markdown("### 🎮 Franquia Ativa")
-    franquia_sel = st.selectbox("Filtrar sistema por:", lista_franquias, label_visibility="collapsed")
+    franquia_sel = st.selectbox(
+        "Filtrar sistema por:",
+        lista_franquias,
+        label_visibility="collapsed",
+    )
     st.markdown("---")
+    st.markdown("#### ⚡ Acesso Rápido")
+    if st.button("➕ Adicionar Carta", type="primary", width="stretch"):
+        st.switch_page("pages/3_Adicionar_Carta.py")
+    if st.button("🖼️ Minha Coleção", width="stretch"):
+        st.switch_page("pages/2_Minha_Colecao.py")
+    if st.button("💰 Financeiro", width="stretch"):
+        st.switch_page("pages/3_Financeiro.py")
+    if st.button("🃏 Decks", width="stretch"):
+        st.switch_page("pages/4_Decks.py")
 
-# Painel de métricas rápidas
+# Filtros globais
 filtro_sql = ""
 params = []
 if franquia_sel != "Todas":
     filtro_sql = " AND f.nome = %s"
     params.append(franquia_sel)
 
-tot_est = query_df(f"""
+# KPIs reais do Supabase
+tot_est = int(query_df(f"""
     SELECT COUNT(*) AS n
     FROM estoque_itens e
     JOIN cartas_catalogo c ON c.id = e.carta_id
     JOIN franquias f ON f.id = c.franquia_id
     WHERE e.status != 'Vendido' {filtro_sql}
-""", params if params else None)["n"][0]
+""", params if params else None)["n"][0])
 
-tot_cat = query_df(f"""
+tot_unicas = int(query_df(f"""
+    SELECT COUNT(DISTINCT e.carta_id) AS n
+    FROM estoque_itens e
+    JOIN cartas_catalogo c ON c.id = e.carta_id
+    JOIN franquias f ON f.id = c.franquia_id
+    WHERE e.status != 'Vendido' {filtro_sql}
+""", params if params else None)["n"][0])
+
+tot_cat = int(query_df(f"""
     SELECT COUNT(*) AS n
     FROM cartas_catalogo c
     JOIN franquias f ON f.id = c.franquia_id
     WHERE 1=1 {filtro_sql}
-""", params if params else None)["n"][0]
+""", params if params else None)["n"][0])
 
-tot_gasto = query_df(f"""
+tot_gasto = float(query_df(f"""
     SELECT COALESCE(SUM(m.valor_total), 0) AS n
     FROM movimentacoes m
     JOIN cartas_catalogo c ON c.id = m.carta_id
     JOIN franquias f ON f.id = c.franquia_id
     WHERE m.tipo = 'COMPRA' {filtro_sql}
-""", params if params else None)["n"][0]
+""", params if params else None)["n"][0])
 
-tot_venda = query_df(f"""
+tot_venda = float(query_df(f"""
     SELECT COALESCE(SUM(m.valor_total), 0) AS n
     FROM movimentacoes m
     JOIN cartas_catalogo c ON c.id = m.carta_id
     JOIN franquias f ON f.id = c.franquia_id
     WHERE m.tipo = 'VENDA' {filtro_sql}
-""", params if params else None)["n"][0]
+""", params if params else None)["n"][0])
 
+def brl(v: float) -> str:
+    return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+# Linha de KPIs principais
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Ativos no Estoque", int(tot_est))
-c2.metric("Modelos (Catálogo)", int(tot_cat))
-c3.metric("Total Compras (R$)", f"{tot_gasto:.2f}")
-c4.metric("Total Vendas (R$)", f"{tot_venda:.2f}")
+with c1:
+    kpi_card("Ativos no Estoque", f"{tot_est}", f"{tot_unicas} cartas únicas", "blue")
+with c2:
+    kpi_card("Modelos no Catálogo", f"{tot_cat:,}".replace(",", "."), franquia_sel, "blue")
+with c3:
+    kpi_card("Total Investido (Compras)", brl(tot_gasto), "Histórico registrado", "orange")
+with c4:
+    saldo = tot_venda - tot_gasto
+    tipo_badge = "green" if saldo >= 0 else "red"
+    kpi_card("Total em Vendas", brl(tot_venda), f"Saldo: {brl(saldo)}", tipo_badge)
+
+# Bloco de Progresso + Últimas Movimentações
+col_prog, col_mov = st.columns([1.2, 1.8], gap="medium")
+
+with col_prog:
+    pct = (tot_unicas / tot_cat) if tot_cat > 0 else 0.0
+    st.markdown(f"""
+    <div class="ghost-card" style="margin-bottom:8px;">
+        <div class="kpi-label">Progresso do Catálogo ({franquia_sel})</div>
+        <div class="kpi-value">{pct*100:.2f}%</div>
+        <div class="tcg-meta" style="margin-top:6px;">
+            Você possui <b>{tot_unicas}</b> de <b>{tot_cat:,}</b> cartas diferentes cadastradas.
+        </div>
+    </div>
+    """.replace(",", "."), unsafe_allow_html=True)
+    st.progress(min(max(pct, 0.0), 1.0))
+
+with col_mov:
+    df_mov = query_df(f"""
+        SELECT DATE(m.data_movimento) AS Data,
+               m.tipo AS Tipo,
+               c.nome AS Carta,
+               m.quantidade AS Qtd,
+               m.valor_total AS Total
+        FROM movimentacoes m
+        JOIN cartas_catalogo c ON c.id = m.carta_id
+        JOIN franquias f ON f.id = c.franquia_id
+        WHERE 1=1 {filtro_sql}
+        ORDER BY m.data_movimento DESC
+        LIMIT 5
+    """, params if params else None)
+
+    st.markdown("#### 🕒 Últimas Movimentações")
+    if df_mov.empty:
+        st.info("Nenhuma movimentação registrada ainda.")
+    else:
+        st.dataframe(df_mov, width="stretch", hide_index=True)
 
 st.markdown("---")
+st.markdown("### 📦 Gestão Rápida do Estoque")
 
 # Barra de busca, filtros e seletor de visualização
 col_b1, col_b2, col_b3 = st.columns([3, 1.5, 1.5])
-busca = col_b1.text_input("🔎 Buscar carta, código ou local:", placeholder="Ex: Dark Magician, LOB-005, Pasta 1...")
-status_filtro = col_b2.selectbox("Status", ["Ativos (Exceto Vendido)", "Todos", "Colecao", "Em Deck", "Para Troca", "A Venda", "Vendido"])
+busca = col_b1.text_input(
+    "🔎 Buscar carta, código ou local:",
+    placeholder="Ex: Dark Magician, LOB-005, Pasta 1...",
+)
+status_filtro = col_b2.selectbox(
+    "Status",
+    ["Ativos (Exceto Vendido)", "Todos", "Colecao", "Em Deck", "Para Troca", "A Venda", "Vendido"],
+)
 modo_vis = col_b3.selectbox("Visualização", ["Tabela (Editável)", "Cards com Fotos"])
 
-# Seletor de colunas visíveis (igual ao botão de colunas do print)
 TODAS_COLUNAS = {
     "id": "ID",
     "codigo_set": "Código",
@@ -112,7 +186,7 @@ elif status_filtro != "Todos":
 
 if busca.strip():
     like_val = f"%{busca.strip()}%"
-    where_clauses.append("(c.nome LIKE %s OR c.codigo_set LIKE %s OR e.localizacao LIKE %s)")
+    where_clauses.append("(c.nome ILIKE %s OR c.codigo_set ILIKE %s OR e.localizacao ILIKE %s)")
     q_params.extend([like_val, like_val, like_val])
 
 # Total de registros para paginação
@@ -125,9 +199,14 @@ sql_count = f"""
 """
 total_registros = int(query_df(sql_count, q_params if q_params else None)["n"][0])
 
-# Barra de paginação (Showing X to Y of Z rows | rows per page | Previous / Next)
+# Barra de paginação
 p_col1, p_col2, p_col3, p_col4, p_col5 = st.columns([2, 1.3, 1.7, 1, 1])
-linhas_por_pag = p_col2.selectbox("Linhas por página", [10, 20, 50, 100], index=1, label_visibility="collapsed")
+linhas_por_pag = p_col2.selectbox(
+    "Linhas por página",
+    [10, 20, 50, 100],
+    index=1,
+    label_visibility="collapsed",
+)
 total_paginas = max(1, math.ceil(total_registros / linhas_por_pag))
 
 if st.session_state["pagina_atual"] > total_paginas:
@@ -169,9 +248,8 @@ else:
         if not colunas_escolhidas:
             colunas_escolhidas = ["ID", "Carta"]
         cols_final = [c for c in colunas_escolhidas if c in df_tabela.columns]
-        st.dataframe(df_tabela[cols_final], use_container_width=True, hide_index=True)
+        st.dataframe(df_tabela[cols_final], width="stretch", hide_index=True)
 
-        # Seção rápida de edição/exclusão abaixo da tabela
         st.markdown("---")
         with st.expander("✏️ Editar ou Excluir um item desta página"):
             mapa_itens = {
@@ -200,7 +278,7 @@ else:
                 novo_valor = ec5.number_input("Custo (R$)", min_value=0.0, value=float(row["valor_compra"] or 0.0), format="%.2f")
 
                 b1, b2 = st.columns([1, 1])
-                salvar = b1.form_submit_button("💾 Salvar Alterações")
+                salvar = b1.form_submit_button("💾 Salvar Alterações", type="primary")
                 excluir = b2.form_submit_button("🗑️ Excluir Item")
 
                 if salvar:
@@ -208,7 +286,7 @@ else:
                         """UPDATE estoque_itens
                            SET condicao=%s, idioma=%s, status=%s, localizacao=%s, valor_compra=%s
                            WHERE id=%s""",
-                        (nova_cond, novo_idioma, novo_status, novo_local, novo_valor, item_id)
+                        (nova_cond, novo_idioma, novo_status, novo_local, novo_valor, item_id),
                     )
                     st.success(f"Ativo #{item_id} atualizado!")
                     st.rerun()
@@ -264,12 +342,12 @@ else:
                         novo_valor = ec5.number_input("Custo (R$)", min_value=0.0, value=float(row["valor_compra"] or 0.0), format="%.2f")
 
                         b_save, b_cancel = st.columns([1, 4])
-                        if b_save.form_submit_button("💾 Salvar Alterações"):
+                        if b_save.form_submit_button("💾 Salvar Alterações", type="primary"):
                             execute(
                                 """UPDATE estoque_itens
                                    SET condicao=%s, idioma=%s, status=%s, localizacao=%s, valor_compra=%s
                                    WHERE id=%s""",
-                                (nova_cond, novo_idioma, novo_status, novo_local, novo_valor, item_id)
+                                (nova_cond, novo_idioma, novo_status, novo_local, novo_valor, item_id),
                             )
                             st.session_state["editando_id"] = None
                             st.success(f"Ativo #{item_id} atualizado!")
