@@ -1,139 +1,184 @@
-import pandas as pd
+import math
 import streamlit as st
-from database import query_df, execute
-from ui_theme import aplicar_tema
+import pandas as pd
+from database import query_df
+from ui_theme import aplicar_tema, kpi_card
 
-aplicar_tema("Catálogo", "Catálogo de Cartas")
+aplicar_tema("Catálogo", "Explore todas as cartas cadastradas no banco com artes oficiais e filtros rápidos.")
 
-st.markdown("<h1 style='margin:0 0 4px 0;font-size:1.9rem;letter-spacing:-0.03em;'>Catálogo de Cartas</h1>", unsafe_allow_html=True)
-st.markdown("<p style='margin:0 0 20px 0;color:#94a3b8;font-size:0.95rem;'>Gerencie os modelos de cartas, defina metas de cópias e importe lotes em CSV.</p>", unsafe_allow_html=True)
+if "cat_pagina" not in st.session_state:
+    st.session_state["cat_pagina"] = 1
 
-franquias = query_df("SELECT id, nome FROM franquias ORDER BY nome")
-franquia_map = dict(zip(franquias["nome"], franquias["id"])) if not franquias.empty else {}
+# KPIs rápidos
+res_kpi = query_df("""
+    SELECT
+        COUNT(*) AS total,
+        COUNT(CASE WHEN imagem_url IS NOT NULL AND imagem_url != '' THEN 1 END) AS com_img,
+        COUNT(DISTINCT franquia_id) AS franquias
+    FROM cartas_catalogo
+""")
+tot_cat = int(res_kpi["total"][0]) if not res_kpi.empty else 0
+tot_img = int(res_kpi["com_img"][0]) if not res_kpi.empty else 0
+tot_franq = int(res_kpi["franquias"][0]) if not res_kpi.empty else 0
 
-aba_lista, aba_novo, aba_csv = st.tabs(["Lista de Cartas", "Cadastrar Nova", "Importar CSV"])
+c1, c2, c3 = st.columns(3)
+with c1:
+    kpi_card("Cartas no Catálogo", f"{tot_cat:,}".replace(",", "."), "Modelos únicos", "blue")
+with c2:
+    kpi_card("Com Arte Oficial", f"{tot_img:,}".replace(",", "."), "Prontas para visualização", "green")
+with c3:
+    kpi_card("Franquias", f"{tot_franq}", "Card games ativos", "orange")
 
-with aba_lista:
-    c1, c2 = st.columns([3, 1.5])
-    busca_cat = c1.text_input("Buscar no catálogo", placeholder="🔎  Buscar por nome ou código do set...", label_visibility="collapsed")
-    frq_filtro = c2.selectbox("Franquia", ["Todas"] + list(franquia_map.keys()), label_visibility="collapsed")
+# Carrega opções de filtro
+franquias_df = query_df("SELECT nome FROM franquias ORDER BY nome")
+lista_franquias = ["Todas"] + (franquias_df["nome"].tolist() if not franquias_df.empty else [])
 
-    where = ["1=1"]
-    params = []
-    if busca_cat.strip():
-        where.append("(c.nome LIKE %s OR c.codigo_set LIKE %s)")
-        like = f"%{busca_cat.strip()}%"
-        params.extend([like, like])
-    if frq_filtro != "Todas":
-        where.append("f.nome = %s")
-        params.append(frq_filtro)
+tipos_df = query_df("SELECT DISTINCT tipo FROM cartas_catalogo WHERE tipo IS NOT NULL AND tipo != '' ORDER BY tipo")
+lista_tipos = ["Todos"] + (tipos_df["tipo"].tolist() if not tipos_df.empty else [])
 
-    df = query_df(f"""
-        SELECT c.id AS ID, f.nome AS Franquia, c.codigo_set AS Código,
-               c.nome AS Nome, c.raridade AS Raridade, c.tipo AS Tipo, c.meta_copias AS Meta
-        FROM cartas_catalogo c
-        JOIN franquias f ON f.id = c.franquia_id
-        WHERE {" AND ".join(where)}
-        ORDER BY c.id DESC
-        LIMIT 200
-    """, params if params else None)
+# Barra de busca e filtros
+f1, f2, f3, f4 = st.columns([2.2, 1.2, 1.3, 1.2])
+with f1:
+    busca = st.text_input("Buscar por nome, código ou efeito", placeholder="Ex.: Dark Magician, LOB-005, draw 2...")
+with f2:
+    sel_franq = st.selectbox("Card Game", lista_franquias)
+with f3:
+    sel_tipo = st.selectbox("Tipo", lista_tipos)
+with f4:
+    modo = st.radio("Visualização", ["Galeria", "Tabela"], horizontal=True)
 
-    st.caption(f"Exibindo até 200 resultados ({len(df)} encontrados nesta busca).")
-    st.dataframe(df, use_container_width=True, hide_index=True)
+# Monta WHERE
+where = ["1=1"]
+params = []
+if busca.strip():
+    like = f"%{busca.strip()}%"
+    where.append("(c.nome ILIKE %s OR c.codigo_set ILIKE %s OR c.descricao ILIKE %s)")
+    params.extend([like, like, like])
+if sel_franq != "Todas":
+    where.append("f.nome = %s")
+    params.append(sel_franq)
+if sel_tipo != "Todos":
+    where.append("c.tipo = %s")
+    params.append(sel_tipo)
 
-with aba_novo:
-    if not franquia_map:
-        st.warning("Cadastre pelo menos uma franquia em **Cadastros Base** primeiro.")
-    else:
-        with st.container(border=True):
-            with st.form("form_catalogo", clear_on_submit=True):
-                col1, col2 = st.columns(2)
-                franquia = col1.selectbox("Franquia", list(franquia_map.keys()))
-                nome = col2.text_input("Nome da Carta *")
-                col3, col4, col5 = st.columns(3)
-                codigo_set = col3.text_input("Código do Set (ex: LOB-001)")
-                raridade = col4.text_input("Raridade (ex: Ultra Rare)")
-                meta_copias = col5.number_input("Meta de Cópias", min_value=1, value=3)
-                col6, col7, col8, col9 = st.columns(4)
-                tipo = col6.text_input("Tipo")
-                atributo = col7.text_input("Atributo / Cor")
-                nivel_custo = col8.text_input("Nível / Custo")
-                ataque = col9.text_input("ATK / Poder")
-                defesa = st.text_input("DEF / Resistência")
-                descricao = st.text_area("Efeito / Descrição")
-                if st.form_submit_button("Salvar no Catálogo"):
-                    if nome.strip():
-                        execute(
-                            """INSERT INTO cartas_catalogo
-                               (franquia_id, codigo_set, nome, raridade, tipo, atributo, nivel_custo, ataque, defesa, descricao, meta_copias)
-                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                            (franquia_map[franquia], codigo_set, nome.strip(), raridade, tipo, atributo, nivel_custo, ataque, defesa, descricao, meta_copias)
-                        )
-                        st.success(f"'{nome}' cadastrada com sucesso!")
-                    else:
-                        st.error("O nome da carta é obrigatório.")
+where_sql = " AND ".join(where)
 
-with aba_csv:
-    with st.container(border=True):
-        st.markdown("<h3 style='margin-top:0;'>Importação em Lote (CSV)</h3>", unsafe_allow_html=True)
-        st.caption("Suba um arquivo `.csv` com suas cartas para cadastrar tudo de uma vez no MySQL.")
+# Conta total filtrado
+total_filt = int(query_df(f"""
+    SELECT COUNT(*) AS n
+    FROM cartas_catalogo c
+    LEFT JOIN franquias f ON f.id = c.franquia_id
+    WHERE {where_sql}
+""", params if params else None)["n"][0])
 
-        if not franquia_map:
-            st.warning("Cadastre pelo menos uma franquia em **Cadastros Base** antes de importar.")
+if total_filt == 0:
+    st.warning("Nenhuma carta encontrada com os filtros atuais.")
+    st.stop()
+
+# Paginação
+por_pag = 20 if modo == "Galeria" else 50
+total_pags = max(1, math.ceil(total_filt / por_pag))
+if st.session_state["cat_pagina"] > total_pags:
+    st.session_state["cat_pagina"] = 1
+
+p1, p2, p3, p4 = st.columns([2.5, 1.5, 0.8, 0.8])
+p1.markdown(f"**{total_filt:,}** carta(s) encontrada(s)".replace(",", "."))
+p2.markdown(f"Página **{st.session_state['cat_pagina']}** de **{total_pags}**")
+if p3.button("⬅️ Anterior", disabled=(st.session_state["cat_pagina"] <= 1), key="cat_prev"):
+    st.session_state["cat_pagina"] -= 1
+    st.rerun()
+if p4.button("Próxima ➡️", disabled=(st.session_state["cat_pagina"] >= total_pags), key="cat_next"):
+    st.session_state["cat_pagina"] += 1
+    st.rerun()
+
+offset = (st.session_state["cat_pagina"] - 1) * por_pag
+
+df = query_df(f"""
+    SELECT
+        c.id,
+        c.nome,
+        COALESCE(f.nome, 'Sem franquia') AS card_game,
+        COALESCE(c.codigo_set, '') AS codigo_set,
+        COALESCE(c.raridade, '') AS raridade,
+        COALESCE(c.tipo, '') AS tipo,
+        COALESCE(c.atributo, '') AS atributo,
+        c.nivel_custo,
+        c.ataque,
+        c.defesa,
+        COALESCE(c.descricao, '') AS descricao,
+        COALESCE(NULLIF(c.imagem_url, ''), '') AS imagem_url
+    FROM cartas_catalogo c
+    LEFT JOIN franquias f ON f.id = c.franquia_id
+    WHERE {where_sql}
+    ORDER BY c.nome ASC
+    LIMIT %s OFFSET %s
+""", (params + [por_pag, offset]))
+
+
+@st.dialog("Detalhes da Carta", width="large")
+def ver_detalhes_cat(row):
+    col_img, col_info = st.columns([1, 1.5], gap="large")
+    with col_img:
+        if row["imagem_url"]:
+            st.image(row["imagem_url"], width="stretch")
         else:
-            modelo_df = pd.DataFrame([
-                {
-                    "franquia": "Yu-Gi-Oh!", "codigo_set": "LOB-005", "nome": "Dark Magician",
-                    "raridade": "Ultra Rare", "tipo": "Spellcaster", "atributo": "DARK",
-                    "nivel_custo": "7", "ataque": "2500", "defesa": "2100",
-                    "descricao": "The ultimate wizard in terms of attack and defense.", "meta_copias": 3,
-                }
-            ])
-            st.download_button(
-                "Baixar Planilha Modelo (.csv)",
-                modelo_df.to_csv(index=False).encode("utf-8-sig"),
-                "modelo_catalogo_ghost.csv",
-                "text/csv",
+            st.markdown(
+                '<div class="ghost-card" style="text-align:center;padding:80px 10px;color:#94A3B8;">Sem imagem</div>',
+                unsafe_allow_html=True,
             )
+    with col_info:
+        st.subheader(row["nome"])
+        st.markdown(f"<span class='badge-neutral'>{row['card_game']}</span>", unsafe_allow_html=True)
+        st.write("")
+        st.write(f"**Código Set:** `{row['codigo_set'] or '—'}`  |  **Raridade:** {row['raridade'] or '—'}")
+        if row["tipo"] or row["atributo"]:
+            st.write(f"**Tipo:** {row['tipo'] or '—'}  |  **Atributo:** {row['atributo'] or '—'}")
+        if pd.notna(row["nivel_custo"]):
+            st.write(f"**Nível / Link:** {int(row['nivel_custo'])}")
+        if pd.notna(row["ataque"]) or pd.notna(row["defesa"]):
+            atk = int(row["ataque"]) if pd.notna(row["ataque"]) else "—"
+            df_ = int(row["defesa"]) if pd.notna(row["defesa"]) else "—"
+            st.write(f"**ATK:** {atk}  /  **DEF:** {df_}")
+        if row["descricao"]:
             st.markdown("---")
-            franquia_padrao = st.selectbox("Franquia padrão (caso a coluna 'franquia' esteja vazia):", list(franquia_map.keys()))
-            arquivo_csv = st.file_uploader("Escolha o arquivo CSV preenchido", type=["csv"])
+            st.markdown("**Efeito / Descrição:**")
+            st.write(row["descricao"])
 
-            if arquivo_csv is not None:
-                try:
-                    try:
-                        df_imp = pd.read_csv(arquivo_csv, sep=None, engine="python", encoding="utf-8-sig")
-                    except UnicodeDecodeError:
-                        arquivo_csv.seek(0)
-                        df_imp = pd.read_csv(arquivo_csv, sep=None, engine="python", encoding="latin1")
-                    df_imp.columns = [c.strip().lower() for c in df_imp.columns]
 
-                    if "nome" not in df_imp.columns:
-                        st.error("O arquivo CSV precisa ter pelo menos a coluna **`nome`**.")
-                    else:
-                        st.dataframe(df_imp.head(20), use_container_width=True, hide_index=True)
-                        if st.button("Confirmar Importação"):
-                            importadas = 0
-                            for _, row in df_imp.iterrows():
-                                nome_carta = str(row.get("nome", "")).strip()
-                                if not nome_carta or nome_carta.lower() == "nan":
-                                    continue
-                                frq_nome = str(row.get("franquia", "")).strip() if "franquia" in df_imp.columns else ""
-                                f_id = franquia_map[frq_nome] if frq_nome in franquia_map else franquia_map[franquia_padrao]
-                                def val(col):
-                                    v = row.get(col, "")
-                                    return "" if pd.isna(v) else str(v).strip()
-                                try:
-                                    meta_val = int(float(row.get("meta_copias", 3))) if not pd.isna(row.get("meta_copias", 3)) else 3
-                                except Exception:
-                                    meta_val = 3
-                                execute(
-                                    """INSERT INTO cartas_catalogo
-                                       (franquia_id, codigo_set, nome, raridade, tipo, atributo, nivel_custo, ataque, defesa, descricao, meta_copias)
-                                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                                    (f_id, val("codigo_set"), nome_carta, val("raridade"), val("tipo"), val("atributo"), val("nivel_custo"), val("ataque"), val("defesa"), val("descricao"), meta_val)
-                                )
-                                importadas += 1
-                            st.success(f"Importação concluída: **{importadas}** cartas cadastradas.")
-                except Exception as e:
-                    st.error(f"Erro ao ler o arquivo CSV: {e}")
+if modo == "Galeria":
+    cols = st.columns(5)
+    for idx, (_, row) in enumerate(df.iterrows()):
+        with cols[idx % 5]:
+            st.markdown('<div class="tcg-card">', unsafe_allow_html=True)
+            if row["imagem_url"]:
+                st.image(row["imagem_url"], width="stretch")
+            else:
+                st.markdown(
+                    '<div style="height:210px;background:#1A1E2E;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#94A3B8;font-size:12px;">Sem imagem</div>',
+                    unsafe_allow_html=True,
+                )
+            st.markdown(f"""
+                <div class="tcg-title" style="font-size:13px;" title="{row['nome']}">{row['nome']}</div>
+                <div class="tcg-meta">{row['codigo_set'] or 'S/N'} • {row['raridade'] or '—'}</div>
+            </div>
+            """, unsafe_allow_html=True)
+            if st.button("Ver carta", key=f"cat_det_{int(row['id'])}", width="stretch"):
+                ver_detalhes_cat(row)
+else:
+    st.dataframe(
+        df[["id", "nome", "card_game", "codigo_set", "raridade", "tipo", "atributo", "ataque", "defesa"]].rename(
+            columns={
+                "id": "ID",
+                "nome": "Carta",
+                "card_game": "Card Game",
+                "codigo_set": "Código",
+                "raridade": "Raridade",
+                "tipo": "Tipo",
+                "atributo": "Atributo",
+                "ataque": "ATK",
+                "defesa": "DEF",
+            }
+        ),
+        width="stretch",
+        hide_index=True,
+    )
