@@ -5,7 +5,7 @@ from ui_theme import aplicar_tema, kpi_card
 
 aplicar_tema("Minha Coleção", "Visualize, filtre e gerencie todas as suas cartas em um só lugar.")
 
-# Consulta ajustada para as colunas reais do PostgreSQL (Supabase)
+# Consulta 100% alinhada com as colunas reais do Supabase
 sql = """
 SELECT 
     e.id,
@@ -16,10 +16,12 @@ SELECT
     COALESCE(c.raridade, 'Common') AS raridade,
     COALESCE(e.idioma, 'PT') AS idioma,
     COALESCE(e.condicao, 'NM') AS condicao,
-    COALESCE(e.quantidade, 1) AS quantidade,
-    COALESCE(e.preco_aquisicao, 0) AS preco_aquisicao,
-    COALESCE(e.valor_mercado, 0) AS valor_mercado,
-    '' AS imagem_url
+    COALESCE(e.localizacao, '') AS localizacao,
+    COALESCE(e.status, 'Disponível') AS status,
+    1 AS quantidade,
+    COALESCE(e.valor_compra, 0) AS preco_aquisicao,
+    COALESCE(e.valor_compra, 0) AS valor_mercado,
+    COALESCE(e.foto_real, '') AS imagem_url
 FROM estoque_itens e
 JOIN cartas_catalogo c ON c.id = e.carta_id
 LEFT JOIN franquias f ON f.id = c.franquia_id
@@ -34,14 +36,14 @@ if df.empty:
 # Resumo superior
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    kpi_card("Total de Cartas", f"{int(df['quantidade'].sum())}", "Unidades em estoque", "blue")
+    kpi_card("Total de Cartas", f"{len(df)}", "Unidades em estoque", "blue")
 with c2:
-    kpi_card("Cartas Diferentes", f"{len(df)}", "Registros únicos", "blue")
+    kpi_card("Cartas Diferentes", f"{df['nome'].nunique()}", "Nomes únicos", "blue")
 with c3:
-    val_total = (df["valor_mercado"] * df["quantidade"]).sum()
-    kpi_card("Valor Estimado", f"R$ {val_total:,.2f}", "Cotação atual", "green")
+    val_total = float(df["valor_mercado"].sum())
+    kpi_card("Valor Estimado", f"R$ {val_total:,.2f}", "Base valor de compra", "green")
 with c4:
-    inv_total = (df["preco_aquisicao"] * df["quantidade"]).sum()
+    inv_total = float(df["preco_aquisicao"].sum())
     kpi_card("Total Investido", f"R$ {inv_total:,.2f}", "Custo de aquisição", "orange")
 
 # Barra de busca, filtros e modo de visualização
@@ -85,12 +87,10 @@ def ver_detalhes(row):
     with col_info:
         st.subheader(row["nome"])
         st.write(f"**Card Game:** {row['card_game']}")
-        st.write(f"**Coleção / Edição:** {row['colecao'] or '—'}")
-        st.write(f"**Código:** {row['codigo'] or '—'}")
+        st.write(f"**Código Set:** {row['codigo'] or '—'}")
         st.write(f"**Raridade:** {row['raridade']} | **Idioma:** {row['idioma']} | **Condição:** {row['condicao']}")
-        st.write(f"**Quantidade:** {int(row['quantidade'])}")
-        st.write(f"**Preço de aquisição:** R$ {float(row['preco_aquisicao']):,.2f}")
-        st.write(f"**Valor estimado atual:** R$ {float(row['valor_mercado']):,.2f}")
+        st.write(f"**Localização:** {row['localizacao'] or '—'} | **Status:** {row['status']}")
+        st.write(f"**Valor de compra:** R$ {float(row['preco_aquisicao']):,.2f}")
 
 if modo == "Galeria":
     cols = st.columns(4)
@@ -104,7 +104,7 @@ if modo == "Galeria":
             st.markdown(f"""
                 <div class="tcg-title" title="{row['nome']}">{row['nome']}</div>
                 <div class="tcg-meta">{row['card_game']} • {row['raridade']}</div>
-                <div class="tcg-meta">Cond: {row['condicao']} • Qtd: {int(row['quantidade'])}</div>
+                <div class="tcg-meta">Cond: {row['condicao']} • {row['status']}</div>
                 <div class="tcg-price">R$ {float(row['valor_mercado']):,.2f}</div>
             </div>
             """, unsafe_allow_html=True)
@@ -113,8 +113,8 @@ if modo == "Galeria":
 else:
     st.dataframe(
         filt[[
-            "nome", "card_game", "colecao", "codigo", "raridade",
-            "idioma", "condicao", "quantidade", "preco_aquisicao", "valor_mercado"
+            "nome", "card_game", "codigo", "raridade",
+            "idioma", "condicao", "localizacao", "status", "preco_aquisicao"
         ]],
         width="stretch",
         hide_index=True,
