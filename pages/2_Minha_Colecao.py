@@ -5,21 +5,21 @@ from ui_theme import aplicar_tema, kpi_card
 
 aplicar_tema("Minha Coleção", "Visualize, filtre e gerencie todas as suas cartas em um só lugar.")
 
-# Consulta preservando a estrutura atual do PostgreSQL
+# Consulta ajustada para as colunas reais do PostgreSQL (Supabase)
 sql = """
 SELECT 
     e.id,
     c.nome,
-    f.nome AS card_game,
-    COALESCE(e.edicao, '') AS colecao,
-    COALESCE(c.codigo_carta, '') AS codigo,
-    COALESCE(e.raridade, 'Common') AS raridade,
+    COALESCE(f.nome, 'Sem franquia') AS card_game,
+    COALESCE(c.codigo_set, '') AS colecao,
+    COALESCE(c.codigo_set, '') AS codigo,
+    COALESCE(c.raridade, 'Common') AS raridade,
     COALESCE(e.idioma, 'PT') AS idioma,
     COALESCE(e.condicao, 'NM') AS condicao,
     COALESCE(e.quantidade, 1) AS quantidade,
     COALESCE(e.preco_aquisicao, 0) AS preco_aquisicao,
     COALESCE(e.valor_mercado, 0) AS valor_mercado,
-    COALESCE(c.imagem_url, '') AS imagem_url
+    '' AS imagem_url
 FROM estoque_itens e
 JOIN cartas_catalogo c ON c.id = e.carta_id
 LEFT JOIN franquias f ON f.id = c.franquia_id
@@ -79,7 +79,7 @@ def ver_detalhes(row):
     col_img, col_info = st.columns([1, 1.5])
     with col_img:
         if row["imagem_url"]:
-            st.image(row["imagem_url"], use_container_width=True)
+            st.image(row["imagem_url"], width="stretch")
         else:
             st.markdown('<div class="ghost-card" style="text-align:center;padding:60px 10px;">Sem imagem</div>', unsafe_allow_html=True)
     with col_info:
@@ -98,7 +98,7 @@ if modo == "Galeria":
         with cols[idx % 4]:
             st.markdown('<div class="tcg-card">', unsafe_allow_html=True)
             if row["imagem_url"]:
-                st.image(row["imagem_url"], use_container_width=True)
+                st.image(row["imagem_url"], width="stretch")
             else:
                 st.markdown('<div style="height:220px;background:#F5F7FA;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#7A8798;">Sem imagem</div>', unsafe_allow_html=True)
             st.markdown(f"""
@@ -108,7 +108,7 @@ if modo == "Galeria":
                 <div class="tcg-price">R$ {float(row['valor_mercado']):,.2f}</div>
             </div>
             """, unsafe_allow_html=True)
-            if st.button("Detalhes", key=f"det_{row['id']}", use_container_width=True):
+            if st.button("Detalhes", key=f"det_{row['id']}", width="stretch"):
                 ver_detalhes(row)
 else:
     st.dataframe(
@@ -116,6 +116,6 @@ else:
             "nome", "card_game", "colecao", "codigo", "raridade",
             "idioma", "condicao", "quantidade", "preco_aquisicao", "valor_mercado"
         ]],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
