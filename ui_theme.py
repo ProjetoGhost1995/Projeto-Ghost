@@ -1,4 +1,5 @@
 import streamlit as st
+from auth import exigir_login
 
 PALETTE = {
     "bg": "#0B0D14",
@@ -198,6 +199,9 @@ def aplicar_tema(titulo_pagina: str, subtitulo: str = ""):
     }}
     </style>
     """, unsafe_allow_html=True)
+
+    # Tranca todas as páginas atrás da senha antes de mostrar qualquer dado
+    exigir_login()
 
     st.markdown(f'<div class="page-title">{titulo_pagina}</div>', unsafe_allow_html=True)
     if subtitulo:
