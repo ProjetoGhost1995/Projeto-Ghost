@@ -5,7 +5,7 @@ from ui_theme import aplicar_tema, kpi_card
 
 aplicar_tema(
     "Relatórios",
-    "Construtor estilo Snipe-IT: escolha a base, marque as colunas, combine filtros e exporte exatamente o que precisa.",
+    "Construtor: escolha a base, marque as colunas, combine filtros e exporte exatamente o que precisa.",
 )
 
 # 1. Escolha da fonte de dados
