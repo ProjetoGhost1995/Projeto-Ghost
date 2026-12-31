@@ -10,6 +10,7 @@ aplicar_tema(
 
 # Carrega o catálogo já cruzando com a quantidade real que você possui no estoque
 df = query_df("""
+    df = query_df("""
     SELECT
         c.id,
         c.nome,
@@ -18,17 +19,15 @@ df = query_df("""
         COALESCE(c.atributo, '—') AS atributo,
         COALESCE(c.efeito, '') AS efeito,
         COALESCE(c.imagem_url, '') AS imagem_url,
-        c.nivel_custo,
-        c.ataque,
-        c.defesa,
         COUNT(CASE WHEN e.status != 'Vendido' THEN e.id END) AS qtd_estoque
     FROM cartas_catalogo c
     LEFT JOIN franquias f ON f.id = c.franquia_id
     LEFT JOIN estoque_itens e ON e.carta_id = c.id
     GROUP BY
         c.id, c.nome, f.nome, c.tipo, c.atributo, c.efeito,
-        c.imagem_url, c.nivel_custo, c.ataque, c.defesa
+        c.imagem_url
     ORDER BY c.nome ASC
+""")
 """)
 
 if df.empty:
