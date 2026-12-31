@@ -27,17 +27,22 @@ def aplicar_tema(titulo_pagina: str, subtitulo: str = ""):
 
     html, body, [class*="css"] {{
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-        color: {PALETTE["text"]};
     }}
 
-    /* Fundo principal claro */
-    .stApp {{
-        background-color: {PALETTE["bg"]};
+    /* Fundo principal e header superior claros */
+    .stApp, [data-testid="stHeader"] {{
+        background-color: {PALETTE["bg"]} !important;
+        color: {PALETTE["text"]} !important;
+    }}
+
+    /* Forçar textos e labels da área principal a ficarem escuros e legíveis */
+    .stApp label, .stApp p, .stApp span, .stApp div[data-testid="stMarkdownContainer"] {{
+        color: {PALETTE["text"]};
     }}
 
     /* Sidebar fixa escura e elegante */
     section[data-testid="stSidebar"] {{
-        background-color: {PALETTE["navy"]};
+        background-color: {PALETTE["navy"]} !important;
         border-right: 1px solid {PALETTE["navy_sec"]};
     }}
     section[data-testid="stSidebar"] * {{
@@ -48,6 +53,32 @@ def aplicar_tema(titulo_pagina: str, subtitulo: str = ""):
         border-radius: 8px;
     }}
 
+    /* Inputs e Selectboxes claros */
+    .stTextInput input, .stSelectbox div[data-baseweb="select"] > div, .stMultiSelect div[data-baseweb="select"] > div {{
+        background-color: {PALETTE["white"]} !important;
+        color: {PALETTE["text"]} !important;
+        border: 1px solid {PALETTE["border"]} !important;
+        border-radius: 8px !important;
+    }}
+
+    /* Métricas nativas do Streamlit em formato de card branco */
+    div[data-testid="stMetric"] {{
+        background-color: {PALETTE["white"]};
+        border: 1px solid {PALETTE["border"]};
+        border-radius: 12px;
+        padding: 16px 20px;
+        box-shadow: 0 2px 6px rgba(20, 36, 58, 0.04);
+    }}
+    div[data-testid="stMetricLabel"] p {{
+        color: {PALETTE["text_muted"]} !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+    }}
+    div[data-testid="stMetricValue"] {{
+        color: {PALETTE["navy"]} !important;
+        font-weight: 700 !important;
+    }}
+
     /* Cards brancos estilo SaaS */
     .ghost-card {{
         background: {PALETTE["white"]};
@@ -56,57 +87,9 @@ def aplicar_tema(titulo_pagina: str, subtitulo: str = ""):
         padding: 20px;
         box-shadow: 0 2px 6px rgba(20, 36, 58, 0.04);
         margin-bottom: 16px;
-        transition: transform 0.15s ease, box-shadow 0.15s ease;
-    }}
-    .ghost-card:hover {{
-        box-shadow: 0 6px 14px rgba(20, 36, 58, 0.07);
     }}
 
-    /* Cards de KPI */
-    .kpi-label {{
-        font-size: 13px;
-        font-weight: 500;
-        color: {PALETTE["text_muted"]};
-        margin-bottom: 6px;
-    }}
-    .kpi-value {{
-        font-size: 28px;
-        font-weight: 700;
-        color: {PALETTE["navy"]};
-        line-height: 1.2;
-    }}
-    .kpi-badge-green {{
-        display: inline-block;
-        font-size: 12px;
-        font-weight: 600;
-        color: {PALETTE["green"]};
-        background: rgba(22, 163, 106, 0.10);
-        padding: 2px 8px;
-        border-radius: 999px;
-        margin-top: 8px;
-    }}
-    .kpi-badge-orange {{
-        display: inline-block;
-        font-size: 12px;
-        font-weight: 600;
-        color: {PALETTE["orange"]};
-        background: rgba(245, 158, 11, 0.12);
-        padding: 2px 8px;
-        border-radius: 999px;
-        margin-top: 8px;
-    }}
-    .kpi-badge-blue {{
-        display: inline-block;
-        font-size: 12px;
-        font-weight: 600;
-        color: {PALETTE["blue"]};
-        background: rgba(57, 132, 214, 0.12);
-        padding: 2px 8px;
-        border-radius: 999px;
-        margin-top: 8px;
-    }}
-
-    /* Card da Galeria TCG */
+    /* Cards da Galeria TCG */
     .tcg-card {{
         background: {PALETTE["white"]};
         border: 1px solid {PALETTE["border"]};
@@ -137,14 +120,14 @@ def aplicar_tema(titulo_pagina: str, subtitulo: str = ""):
 
     /* Botão primário */
     .stButton > button[kind="primary"] {{
-        background-color: {PALETTE["green"]};
-        color: #FFFFFF;
-        border: none;
-        border-radius: 8px;
-        font-weight: 600;
+        background-color: {PALETTE["green"]} !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 8px !important;
+        font-weight: 600 !important;
     }}
     .stButton > button[kind="primary"]:hover {{
-        background-color: #128758;
+        background-color: #128758 !important;
     }}
 
     /* Cabeçalho da página */
