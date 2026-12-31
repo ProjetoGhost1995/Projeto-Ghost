@@ -51,8 +51,8 @@ if st.button("Atualizar Catálogo e Imagens", type="primary"):
             registros_img = []
             for c in todas_cartas:
                 nome = c.get("name", "")[:250]
-                codigo_base = str(c.get("id", ""))
-                sets = c.get("card_sets", [])
+                codigo_set = ""
+                raridade = ""
                 codigo_set = sets[0].get("set_code", codigo_base) if sets else codigo_base
                 raridade = sets[0].get("set_rarity", "") if sets else ""
                 tipo = c.get("type", "")
