@@ -14,14 +14,14 @@ df = query_df("""
         COALESCE(f.nome, 'Sem franquia') AS franquia,
         COALESCE(c.tipo, '—') AS tipo,
         COALESCE(c.atributo, '—') AS atributo,
-        COALESCE(c.efeito, '') AS efeito,
+        COALESCE(c.descricao, '') AS descricao,
         COALESCE(c.imagem_url, '') AS imagem_url,
         COUNT(CASE WHEN e.status != 'Vendido' THEN e.id END) AS qtd_estoque
     FROM cartas_catalogo c
     LEFT JOIN franquias f ON f.id = c.franquia_id
     LEFT JOIN estoque_itens e ON e.carta_id = c.id
     GROUP BY
-        c.id, c.nome, f.nome, c.tipo, c.atributo, c.efeito, c.imagem_url
+        c.id, c.nome, f.nome, c.tipo, c.atributo, c.descricao, c.imagem_url
     ORDER BY c.nome ASC
 """)
 
@@ -53,7 +53,7 @@ if busca.strip():
     termo = busca.strip()
     df_filt = df_filt[
         df_filt["nome"].str.contains(termo, case=False, na=False)
-        | df_filt["efeito"].str.contains(termo, case=False, na=False)
+        | df_filt["descricao"].str.contains(termo, case=False, na=False)
     ]
 
 if filtros_ligados:
@@ -140,5 +140,5 @@ else:
         with cols[idx % 5]:
             if row.imagem_url:
                 st.image(row.imagem_url, use_container_width=True)
-            badge = f"**{row.qtd_estoque}x** no estoque" if row.qtd_estoque > 0 else "Não possuo"
+            badge = f"✅ **{row.qtd_estoque}x** no estoque" if row.qtd_estoque > 0 else "⚪ Não possuo"
             st.markdown(f"**{row.nome}**  \n{badge}")
