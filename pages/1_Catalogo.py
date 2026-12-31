@@ -1,5 +1,4 @@
 import streamlit as st
-import pandas as pd
 from database import query_df
 from ui_theme import aplicar_tema, kpi_card
 
@@ -8,9 +7,7 @@ aplicar_tema(
     "Explore todas as cartas cadastradas com filtros dinâmicos estilo Snipe-IT e status da sua coleção.",
 )
 
-# Carrega o catálogo já cruzando com a quantidade real que você possui no estoque
 df = query_df("""
-    df = query_df("""
     SELECT
         c.id,
         c.nome,
@@ -24,10 +21,8 @@ df = query_df("""
     LEFT JOIN franquias f ON f.id = c.franquia_id
     LEFT JOIN estoque_itens e ON e.carta_id = c.id
     GROUP BY
-        c.id, c.nome, f.nome, c.tipo, c.atributo, c.efeito,
-        c.imagem_url
+        c.id, c.nome, f.nome, c.tipo, c.atributo, c.efeito, c.imagem_url
     ORDER BY c.nome ASC
-""")
 """)
 
 if df.empty:
@@ -36,7 +31,6 @@ if df.empty:
 
 df["possuo"] = df["qtd_estoque"].apply(lambda q: "Já possuo" if q > 0 else "Não possuo")
 
-# ── Barra de busca rápida + seletor de visualização ──
 col_b, col_v = st.columns([3.2, 1.2])
 with col_b:
     busca = st.text_input(
@@ -46,9 +40,8 @@ with col_b:
 with col_v:
     modo_view = st.radio("Visualização", ["Galeria", "Tabela"], horizontal=True)
 
-# ── Filtros dinâmicos estilo Snipe-IT (liga / desliga) ──
 filtros_ligados = st.multiselect(
-    "➕ Adicionar / remover filtros (estilo Snipe-IT)",
+    "Adicionar / remover filtros (estilo Snipe-IT)",
     options=["Posse (Já possuo / Não possuo)", "Quantidade no estoque", "Card Game", "Tipo", "Atributo"],
     default=["Posse (Já possuo / Não possuo)"],
     placeholder="Clique para ativar filtros...",
@@ -107,7 +100,6 @@ if filtros_ligados:
                 if sel:
                     df_filt = df_filt[df_filt["atributo"].isin(sel)]
 
-# ── KPIs rápidos do filtro atual ──
 k1, k2, k3 = st.columns(3)
 with k1:
     kpi_card("Cartas exibidas", f"{len(df_filt):,}".replace(",", "."), f"De {len(df):,} no catálogo".replace(",", "."), "blue")
@@ -124,7 +116,6 @@ if df_filt.empty:
     st.warning("Nenhuma carta corresponde aos filtros atuais.")
     st.stop()
 
-# ── Visualização ──
 if modo_view == "Tabela":
     df_tab = df_filt[["nome", "franquia", "tipo", "atributo", "possuo", "qtd_estoque"]].rename(
         columns={
@@ -138,7 +129,6 @@ if modo_view == "Tabela":
     )
     st.dataframe(df_tab, width="stretch", hide_index=True)
 else:
-    # Paginação leve na galeria
     por_pagina = 20
     total_paginas = max(1, (len(df_filt) - 1) // por_pagina + 1)
     pagina = st.number_input("Página", min_value=1, max_value=total_paginas, value=1, step=1)
@@ -150,5 +140,5 @@ else:
         with cols[idx % 5]:
             if row.imagem_url:
                 st.image(row.imagem_url, use_container_width=True)
-            badge = f"✅ **{row.qtd_estoque}x** no estoque" if row.qtd_estoque > 0 else "⚪ Não possuo"
+            badge = f"**{row.qtd_estoque}x** no estoque" if row.qtd_estoque > 0 else "Não possuo"
             st.markdown(f"**{row.nome}**  \n{badge}")
