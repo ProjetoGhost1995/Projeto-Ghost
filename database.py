@@ -27,7 +27,7 @@ def query_df(sql, params=None):
         conn.close()
 
 
-def execute_sql(sql, params=None):
+def execute(sql, params=None):
     """Use para INSERT, UPDATE ou DELETE. Já faz commit e limpa o cache."""
     conn = get_connection()
     try:
@@ -37,6 +37,10 @@ def execute_sql(sql, params=None):
     finally:
         conn.close()
     st.cache_data.clear()
+
+
+# Atalho de compatibilidade caso alguma página chame execute_sql
+execute_sql = execute
 
 
 def limpar_cache():
